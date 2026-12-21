@@ -80,9 +80,12 @@ launch**. Without a guard, the second chart reuses the first chart's token and y
 the first patient's data in the second patient's chart, with no error.
 
 Record Player clears fhirclient's stored session whenever a `launch` parameter arrives
-(`forgetSession()` in [`src/smart/launch.js`](src/smart/launch.js)), then authorizes again. The
-redirect back (`?code=…&state=…`) and plain reloads keep the session. If you fork this app or
-use fhirclient elsewhere, keep that guard. Whatever library you use, never cache the patient,
+(`forgetSession()` in [`src/smart/launch.js`](src/smart/launch.js)), then authorizes again.
+
+Two charts can also be open at once, and frames in one tab share `sessionStorage`. So Record Player
+sets fhirclient's `fullSessionStorageSupport` to `false`: `state` stays in each frame's address, and
+a reload restores only the session that address names. If you fork this app or use fhirclient
+elsewhere, keep both guards. Whatever library you use, never cache the patient,
 token or chart data across launches: read them again for each launch so the app always shows
 the current chart, not a stale one.
 
