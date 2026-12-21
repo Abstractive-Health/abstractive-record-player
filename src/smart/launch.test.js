@@ -1,3 +1,4 @@
+import { settings } from "fhirclient/browser";
 import { describe, expect, it, vi } from "vitest";
 import { clientKind, forgetSession, launch, LaunchError } from "./launch.js";
 import { matchesIss, serverKind } from "../config.js";
@@ -76,15 +77,33 @@ describe("launch", () => {
     expect(smartInit).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps the session on the redirect back and on reloads", async () => {
-    sessionStorage.setItem("SMART_KEY", JSON.stringify("state"));
-    sessionStorage.setItem("state", "{}");
+  it("keeps each frame's session, and restores only the one its address names", async () => {
+    expect(settings.fullSessionStorageSupport).toBe(false);
+    const open = JSON.stringify({ expiresAt: Math.floor(Date.now() / 1000) + 60 });
+    sessionStorage.setItem("mine", open);
+    sessionStorage.setItem("expired", JSON.stringify({ expiresAt: 1 }));
     const smartInit = vi.fn().mockResolvedValue("client");
-    await launch({ location: at("?code=c&state=state"), smartInit, kindOf });
-    await launch({ location: at(""), smartInit, kindOf });
-    expect(sessionStorage.getItem("SMART_KEY")).toBe('"state"');
+    await launch({ location: at(`?iss=${ABSTRACTIVE_ISS}&launch=b`), smartInit, kindOf });
+    expect(Object.keys(sessionStorage)).toEqual(["mine"]);
+    await launch({ location: at("?code=c&state=mine"), smartInit, kindOf });
+    await launch({ location: at("?state=mine"), smartInit, kindOf });
+    expect(sessionStorage.getItem("mine")).toBe(open);
+    expect(smartInit).toHaveBeenCalledTimes(3);
+    await expect(launch({ location: at(""), smartInit, kindOf })).rejects.toThrow("Open Record");
     sessionStorage.clear();
   });
+
+  it.each(["fhirServiceUrl", "patientId", "clientId"])(
+    "refuses %s in the address",
+    async (name) => {
+      const smartInit = vi.fn();
+      for (const start of [`iss=${ABSTRACTIVE_ISS}&launch=a`, "state=s"]) {
+        const location = at(`?${start}&${name}=x`);
+        await expect(launch({ location, smartInit, kindOf })).rejects.toBeInstanceOf(LaunchError);
+      }
+      expect(smartInit).not.toHaveBeenCalled();
+    },
+  );
 
   it("forgets nothing when sessionStorage is unusable", () => {
     const broken = {

@@ -1,5 +1,12 @@
-import { init } from "fhirclient/browser";
+import { init, settings } from "fhirclient/browser";
 import { ABSTRACTIVE_SCOPE, CLIENT_ID, scopeFor, serverKind } from "../config.js";
+
+// Frames in one tab share sessionStorage. Keep `state` in each frame's address, so a reload
+// restores that frame's own session.
+settings.fullSessionStorageSupport = false;
+
+// fhirclient also reads these from the address. No launch we accept uses them.
+const REFUSED = ["fhirServiceUrl", "patientId", "clientId"];
 
 /** A launch problem to show the user as is (it never contains patient data). */
 export class LaunchError extends Error {}
@@ -30,14 +37,14 @@ export async function launch({
   if (iss && !kind) {
     throw new LaunchError("Record Player can't be opened from this FHIR server.");
   }
-  if (!iss && !params.get("code") && !params.get("state") && !hasSession()) {
+  if ((!iss && !params.get("state")) || REFUSED.some((name) => params.has(name))) {
     throw new LaunchError(
       "Open Record Player from a patient's chart in Abstractive Health or from the SMART App Launcher.",
     );
   }
-  // fhirclient revives a stored session before honoring a new launch, so a second chart
-  // opened in the same tab would get the first chart's patient.
-  if (params.get("launch")) forgetSession();
+  // fhirclient revives the session SMART_KEY names before honoring a new launch, so a second
+  // chart opened in the same tab would get the first chart's patient.
+  if (iss) forgetSession();
   try {
     return await smartInit({
       clientId: CLIENT_ID,
@@ -63,21 +70,18 @@ export function clientKind(client, kindOf = serverKind) {
   return kindOf(client?.state?.serverUrl || "");
 }
 
-function hasSession() {
-  try {
-    return Boolean(window.sessionStorage.getItem("SMART_KEY"));
-  } catch {
-    return false;
-  }
-}
-
-/** Drop fhirclient's stored session (SMART_KEY points at the state entry). */
+/** Drop the tab-wide session, if any, and expired ones. Other frames' sessions stay. */
 export function forgetSession(storage) {
   try {
     storage ??= window.sessionStorage;
     const key = JSON.parse(storage.getItem("SMART_KEY") || "null");
     if (typeof key === "string") storage.removeItem(key);
     storage.removeItem("SMART_KEY");
+    for (const [name, value] of Object.entries(storage)) {
+      if (/"expiresAt":\d/.test(value) && JSON.parse(value).expiresAt < Date.now() / 1000) {
+        storage.removeItem(name);
+      }
+    }
   } catch {
     // No usable sessionStorage: fhirclient has nothing stored to revive either.
   }
